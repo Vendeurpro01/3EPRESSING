@@ -48,6 +48,7 @@ export type Order = {
   courier: "3e" | "uspress" | null; payment_status: "non_paye" | "paye";
   payment_method: string | null; paid_at: string | null;
   created_at: string; updated_at: string;
+  voice_path: string | null; voice_seconds: number | null; location_accuracy: number | null;
 };
 
 export type Customer = { id: string; phone: string; name: string; loyalty_stamps: number; created_at: string };

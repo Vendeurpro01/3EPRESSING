@@ -54,6 +54,8 @@ export default async function AdminOrders({ searchParams }: PageProps<"/admin">)
             <Link href={`/admin/commandes/${o.id}`} className="card flex flex-wrap items-center gap-x-4 gap-y-1 hover:ring-navy/30">
               <span className="font-bold text-navy">n°{o.number}</span>
               <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${BADGE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
+              {o.voice_path && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">Message vocal</span>}
+              {o.latitude !== null && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800">GPS</span>}
               <span className="font-medium">{o.customer.name}</span>
               <span className="text-sm text-slate-500">{formatPhone(o.customer.phone)}</span>
               <span className="text-sm text-slate-500">Ramassage {dateFr(o.pickup_date)} · {o.pickup_slot}</span>

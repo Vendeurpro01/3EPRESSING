@@ -5,6 +5,7 @@ import { createOrder } from "@/app/actions";
 import { quote, type CartItem } from "@/lib/pricing";
 import { fcfa } from "@/lib/format";
 import type { Catalog } from "@/lib/types";
+import { VoiceRecorder, type Voice } from "./VoiceRecorder";
 
 type Known = {
   name: string; phone: string; zone_id: string; address: string; landmark: string; rewardAvailable: boolean;
@@ -31,7 +32,9 @@ export function OrderForm({ catalog, known }: { catalog: Catalog; known: Known }
   const [zoneId, setZoneId] = useState(known?.zone_id ?? "");
   const [address, setAddress] = useState(known?.address ?? "");
   const [landmark, setLandmark] = useState(known?.landmark ?? "");
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [coords, setCoords] = useState<{ lat: number; lng: number; acc: number } | null>(null);
+  const [voice, setVoice] = useState<Voice | null>(null);
+  const [geoError, setGeoError] = useState("");
   const [geoState, setGeoState] = useState<"idle" | "loading" | "ok" | "error">("idle");
   const days = useMemo(() => nextDays(7), []);
   const [date, setDate] = useState(days[0].value);
@@ -68,12 +71,22 @@ export function OrderForm({ catalog, known }: { catalog: Catalog; known: Known }
     Object.entries(cart).filter(([k, n]) => k.endsWith(`|${code}`) && n > 0).reduce((s, [, n]) => s + n, 0);
 
   function locate() {
-    if (!navigator.geolocation) return setGeoState("error");
+    setGeoError("");
+    if (!navigator.geolocation) { setGeoState("error"); setGeoError("Ce téléphone ne permet pas la localisation. Indiquez un repère."); return; }
     setGeoState("loading");
     navigator.geolocation.getCurrentPosition(
-      (p) => { setCoords({ lat: p.coords.latitude, lng: p.coords.longitude }); setGeoState("ok"); },
-      () => setGeoState("error"),
-      { enableHighAccuracy: true, timeout: 15000 },
+      (p) => {
+        setCoords({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) });
+        setGeoState("ok");
+        if (!address) setAddress("Position GPS");
+      },
+      (e) => {
+        setGeoState("error");
+        setGeoError(e.code === 1
+          ? "Vous avez refusé la localisation. Autorisez-la dans les réglages, ou indiquez un repère."
+          : "Position introuvable. Sortez un instant ou indiquez un repère.");
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
     );
   }
 
@@ -84,11 +97,14 @@ export function OrderForm({ catalog, known }: { catalog: Catalog; known: Known }
     } catch {}
     startTransition(async () => {
       try {
+        const voiceFile = voice
+          ? new File([voice.blob], "vocal", { type: voice.blob.type || "audio/webm" })
+          : null;
         const res = await createOrder({
           name, phone, zone_id: zoneId, address, landmark,
-          latitude: coords?.lat ?? null, longitude: coords?.lng ?? null,
-          pickup_date: date, pickup_slot: slot, notes, items,
-        });
+          latitude: coords?.lat ?? null, longitude: coords?.lng ?? null, location_accuracy: coords?.acc ?? null,
+          pickup_date: date, pickup_slot: slot, notes, items, voice_seconds: voice?.seconds ?? null,
+        }, voiceFile);
         if (res?.error) setError(res.error);
       } catch (e) {
         // redirect() lève une exception spéciale gérée par Next : on ne l'affiche pas.
@@ -100,6 +116,11 @@ export function OrderForm({ catalog, known }: { catalog: Catalog; known: Known }
 
   return (
     <div className="mt-6 space-y-5">
+      <section className="card border-2 border-dashed border-navy/20 bg-[#fbfbff]">
+        <h2 className="text-lg font-bold text-navy">Vous préférez parler ?</h2>
+        <p className="mb-3 text-sm text-slate-500">Laissez un message vocal avec votre numéro : nous remplissons la commande pour vous.</p>
+        <VoiceRecorder value={voice} onChange={setVoice} />
+      </section>
       <section className="card">
         <h2 className="text-lg font-bold text-navy">1. Vos vêtements</h2>
         <p className="text-sm text-slate-500">Choisissez le service, puis le nombre de pièces. Le compte exact est fait au ramassage.</p>
@@ -148,6 +169,26 @@ export function OrderForm({ catalog, known }: { catalog: Catalog; known: Known }
 
       <section className="card space-y-4">
         <h2 className="text-lg font-bold text-navy">2. Vos coordonnées</h2>
+        <button type="button" onClick={locate}
+          className="flex min-h-14 w-full items-center gap-3 rounded-2xl border-2 border-navy bg-white px-4 py-3 text-left font-semibold text-navy">
+          <svg viewBox="0 0 24 24" className="h-8 w-8 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+            <path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" />
+          </svg>
+          <span>
+            {geoState === "loading" ? "Recherche de votre position…" : coords ? "Mettre à jour ma position" : "Je suis ici : utiliser ma position"}
+            <br /><span className="text-sm font-normal opacity-80">Le livreur arrive directement chez vous</span>
+          </span>
+        </button>
+        {geoError && <p className="text-sm text-brand-red">{geoError}</p>}
+        {coords && (
+          <div className="rounded-xl bg-sky-50 p-3 text-sm">
+            Position enregistrée (précision environ {coords.acc} m).{" "}
+            <a className="font-semibold text-navy underline" target="_blank" rel="noreferrer"
+              href={`https://www.google.com/maps?q=${coords.lat},${coords.lng}`}>Vérifier sur la carte</a>
+            <iframe title="Ma position" loading="lazy" className="mt-2 h-40 w-full rounded-lg border-0"
+              src={`https://www.openstreetmap.org/export/embed.html?bbox=${coords.lng - 0.004},${coords.lat - 0.003},${coords.lng + 0.004},${coords.lat + 0.003}&layer=mapnik&marker=${coords.lat},${coords.lng}`} />
+          </div>
+        )}
         <div>
           <label className="label" htmlFor="name">Nom</label>
           <input id="name" className="input" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Awa Ouédraogo" />
@@ -173,10 +214,6 @@ export function OrderForm({ catalog, known }: { catalog: Catalog; known: Known }
           <label className="label" htmlFor="landmark">Repère (facultatif)</label>
           <input id="landmark" className="input" value={landmark} onChange={(e) => setLandmark(e.target.value)} placeholder="Ex. à côté de la pharmacie, portail bleu" />
         </div>
-        <button type="button" onClick={locate} className="btn-ghost w-full">
-          {geoState === "ok" ? "Position enregistrée ✓" : geoState === "loading" ? "Recherche de la position…" : "Partager ma position (plus facile pour le livreur)"}
-        </button>
-        {geoState === "error" && <p className="text-sm text-brand-red">Position indisponible. Le repère suffira.</p>}
       </section>
 
       <section className="card space-y-4">
@@ -212,11 +249,11 @@ export function OrderForm({ catalog, known }: { catalog: Catalog; known: Known }
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs text-slate-500">
-                {q.piece_count} pièce(s){zoneId ? ` · livraison ${fcfa(q.delivery_fee)}` : ""}
+                {voice && q.piece_count === 0 ? "Message vocal" : `${q.piece_count} pièce(s)`}{zoneId ? ` · livraison ${fcfa(q.delivery_fee)}` : ""}
               </p>
               <p className="text-xl font-bold text-navy">{fcfa(q.total)}</p>
             </div>
-            <button type="button" onClick={submit} disabled={pending || q.piece_count === 0} className="btn-primary flex-1 sm:flex-none">
+            <button type="button" onClick={submit} disabled={pending || (q.piece_count === 0 && !voice)} className="btn-primary flex-1 sm:flex-none">
               {pending ? "Envoi…" : "Commander"}
             </button>
           </div>

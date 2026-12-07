@@ -29,8 +29,12 @@ export default async function AdminOrder({ params }: PageProps<"/admin/commandes
   const idx = STATUS_STEPS.findIndex((x) => x.code === o.status);
   const next = o.status !== "annulee" ? STATUS_STEPS[idx + 1] : undefined;
   const message = statusMessage(o, o.customer.name.split(" ")[0], await siteUrl());
-  const maps = o.latitude !== null && o.longitude !== null
-    ? `https://www.google.com/maps?q=${o.latitude},${o.longitude}` : null;
+  const hasGps = o.latitude !== null && o.longitude !== null;
+  const maps = hasGps ? `https://www.google.com/maps?q=${o.latitude},${o.longitude}` : null;
+  const route = hasGps ? `https://www.google.com/maps/dir/?api=1&destination=${o.latitude},${o.longitude}` : null;
+  const voiceUrl = o.voice_path
+    ? (await s.storage.from("vocaux").createSignedUrl(o.voice_path, 60 * 60)).data?.signedUrl ?? null
+    : null;
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
@@ -119,7 +123,24 @@ export default async function AdminOrder({ params }: PageProps<"/admin/commandes
           <p>{dateFr(o.pickup_date)} · {o.pickup_slot}</p>
           <p>{o.address}</p>
           {o.landmark && <p className="text-slate-500">Repère : {o.landmark}</p>}
-          {maps && <a className="text-navy underline" href={maps} target="_blank" rel="noreferrer">Voir sur la carte</a>}
+          {voiceUrl && (
+            <div className="mt-3 rounded-xl bg-orange-50 p-3 ring-1 ring-orange-200">
+              <p className="font-semibold">Message vocal du client{o.voice_seconds ? ` (${Math.floor(o.voice_seconds / 60)}:${String(o.voice_seconds % 60).padStart(2, "0")})` : ""}</p>
+              <audio controls src={voiceUrl} className="mt-2 w-full" />
+              <p className="mt-1 text-xs text-slate-500">Écoutez puis complétez la commande (pièces, montant final).</p>
+            </div>
+          )}
+          {hasGps ? (
+            <div className="mt-3">
+              <iframe title="Position du client" loading="lazy" className="h-44 w-full rounded-lg border-0"
+                src={`https://www.openstreetmap.org/export/embed.html?bbox=${o.longitude! - 0.004},${o.latitude! - 0.003},${o.longitude! + 0.004},${o.latitude! + 0.003}&layer=mapnik&marker=${o.latitude},${o.longitude}`} />
+              {o.location_accuracy && <p className="text-xs text-slate-500">Précision environ {o.location_accuracy} m</p>}
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <a className="btn-navy" href={route!} target="_blank" rel="noreferrer">Itinéraire</a>
+                <a className="btn-ghost" href={maps!} target="_blank" rel="noreferrer">Google Maps</a>
+              </div>
+            </div>
+          ) : <p className="mt-2 text-xs text-slate-500">Pas de position GPS : appeler le client.</p>}
           {o.notes && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-900">« {o.notes} »</p>}
         </section>
 

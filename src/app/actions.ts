@@ -23,12 +23,21 @@ export type OrderInput = {
   pickup_slot: string;
   notes?: string;
   items: CartItem[];
+  location_accuracy?: number | null;
+  voice_seconds?: number | null;
 };
 
-export async function createOrder(input: OrderInput): Promise<{ error: string }> {
-  const name = (input.name ?? "").trim().slice(0, 80);
+const MAX_VOICE_BYTES = 6 * 1024 * 1024;
+
+export async function createOrder(input: OrderInput, voice?: File | null): Promise<{ error: string }> {
+  const hasVoice = !!voice && voice.size > 0;
+  if (hasVoice && (voice!.size > MAX_VOICE_BYTES || !voice!.type.startsWith("audio/"))) {
+    return { error: "Le message vocal est trop long (2 minutes maximum)." };
+  }
+  const name = (input.name ?? "").trim().slice(0, 80) || (hasVoice ? "Client (message vocal)" : "");
   const phone = normalizePhone(input.phone ?? "");
-  const address = (input.address ?? "").trim().slice(0, 300);
+  const hasGps = typeof input.latitude === "number" && typeof input.longitude === "number";
+  const address = (input.address ?? "").trim().slice(0, 300) || (hasGps ? "Position GPS" : hasVoice ? "À préciser (message vocal)" : "");
   if (name.length < 2) return { error: "Indiquez votre nom." };
   if (!phone) return { error: "Numéro de téléphone invalide (8 chiffres, ex. 70 12 34 56)." };
   if (address.length < 3) return { error: "Indiquez votre adresse ou votre quartier." };
@@ -40,7 +49,8 @@ export async function createOrder(input: OrderInput): Promise<{ error: string }>
   if (!catalog.settings.pickup_slots.includes(input.pickup_slot)) {
     return { error: "Choisissez un créneau de ramassage." };
   }
-  if (!catalog.zones.some((z) => z.id === input.zone_id)) return { error: "Choisissez votre zone." };
+  const zoneOk = catalog.zones.some((z) => z.id === input.zone_id);
+  if (!zoneOk && !hasVoice) return { error: "Choisissez votre zone." };
 
   const s = db();
 
@@ -58,15 +68,15 @@ export async function createOrder(input: OrderInput): Promise<{ error: string }>
   }
 
   const rewardAvailable = customer.loyalty_stamps >= catalog.settings.loyalty_threshold;
-  const q = quote(catalog, input.items ?? [], input.zone_id, rewardAvailable);
-  if (q.piece_count === 0) return { error: "Ajoutez au moins une pièce à votre commande." };
+  const q = quote(catalog, input.items ?? [], zoneOk ? input.zone_id : null, rewardAvailable);
+  if (q.piece_count === 0 && !hasVoice) return { error: "Ajoutez au moins une pièce, ou laissez un message vocal." };
 
   const lat = typeof input.latitude === "number" && Number.isFinite(input.latitude) ? input.latitude : null;
   const lng = typeof input.longitude === "number" && Number.isFinite(input.longitude) ? input.longitude : null;
 
   const { data: order, error: orderErr } = await s.from("orders").insert({
     customer_id: customer.id,
-    zone_id: input.zone_id,
+    zone_id: zoneOk ? input.zone_id : null,
     address,
     landmark: input.landmark?.trim().slice(0, 200) || null,
     latitude: lat,
@@ -81,8 +91,19 @@ export async function createOrder(input: OrderInput): Promise<{ error: string }>
     discount: q.discount,
     total: q.total,
     reward_applied: q.reward_applied,
+    location_accuracy: hasGps && typeof input.location_accuracy === "number" ? Math.round(input.location_accuracy) : null,
   }).select("id, tracking_token").single();
   if (orderErr) throw orderErr;
+
+  if (hasVoice) {
+    const ext = voice!.type.includes("mp4") ? "m4a" : voice!.type.includes("ogg") ? "ogg" : "webm";
+    const path = `${order.id}.${ext}`;
+    const { error: upErr } = await s.storage.from("vocaux").upload(path, voice!, { contentType: voice!.type, upsert: true });
+    if (!upErr) {
+      const secs = typeof input.voice_seconds === "number" ? Math.min(600, Math.round(input.voice_seconds)) : null;
+      await s.from("orders").update({ voice_path: path, voice_seconds: secs }).eq("id", order.id);
+    }
+  }
 
   await s.from("order_events").insert({ order_id: order.id, status: "recue" });
   if (q.reward_applied) {
