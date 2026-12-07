@@ -1,36 +1,29 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 3E Pressing — application de commande
 
-## Getting Started
+Application web installable (PWA) : le client commande un ramassage de linge sans créer de compte,
+suit sa commande et cumule ses points de fidélité. L'espace `/admin` gère les commandes, les prix,
+les zones de livraison, la caisse et les clients.
 
-First, run the development server:
+## Pile technique
+- Next.js 16 (App Router) hébergé sur Vercel
+- Supabase (Postgres) : toutes les requêtes passent par le serveur avec la clé `service_role`
+- Messages clients par liens WhatsApp préremplis (`wa.me`), sans API payante
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Mise en route
+1. Créer un projet Supabase, ouvrir **SQL Editor** et exécuter `supabase/migrations/0001_init.sql`.
+2. Copier `.env.example` en `.env.local` et remplir les valeurs.
+3. `npm install` puis `npm run dev`.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Déploiement (Vercel)
+1. Importer le dépôt GitHub dans Vercel.
+2. Ajouter les variables de `.env.example` dans Settings > Environment Variables.
+3. Ajouter le domaine `app.3epressing.com` dans Settings > Domains, puis créer chez le registraire
+   l'enregistrement DNS `CNAME app -> cname.vercel-dns.com`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Règles métier
+- Le numéro de téléphone (format `226XXXXXXXX`) identifie le client. Un cookie reconnaît le navigateur
+  après une commande ou après l'ouverture d'un lien de suivi.
+- Fidélité : une commande livrée, non offerte et au-dessus du montant minimum donne un tampon.
+  Quand le client a assez de tampons, sa commande suivante a le repassage offert (plafond de pièces réglable)
+  et les tampons sont consommés. Une annulation rend les tampons.
+- Les prix sont figés dans la commande au moment où elle est passée.
