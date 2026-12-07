@@ -94,10 +94,20 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(43,42,128,.3);bor
 table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;color:var(--mut);font-weight:500;padding:6px}td{padding:6px;border-top:1px solid var(--line)}
 td input{padding:8px;width:92px}
 .scroll{overflow-x:auto}
+.voice{border:2px dashed #cfd0e6;background:#fbfbff}
+.mic{display:flex;align-items:center;gap:12px;width:100%;border:0;border-radius:16px;padding:12px 14px;background:var(--navy);color:#fff;font-weight:600;min-height:56px;text-align:left}
+.mic svg{flex:none;width:30px;height:30px}
+.mic.rec{background:var(--red);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 8px rgba(227,27,35,.18)}}
+audio{width:100%;margin-top:8px}
+.geo-ok{margin-top:10px;background:#eef6ff;border-radius:14px;padding:10px 12px;font-size:14px}
+.geo-ok a{color:var(--navy);font-weight:600}
+.map{width:100%;height:170px;border:0;border-radius:12px;margin-top:8px;display:block;background:#e5e7eb}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.links a{flex:1;text-align:center;text-decoration:none}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#11113a;color:#fff;padding:12px 18px;border-radius:12px;font-size:14px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 .toast.on{opacity:1}
 .wa{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:12px;font-size:14px;margin-top:10px}
-@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}.mic.rec{animation:none}}
 </style>
 </head>
 <body>
@@ -135,10 +145,10 @@ function sample(name, phone, zone, lines, status, paid, hoursAgo){
   if(paid){o.paid=paid;o.paidAt=new Date(created.getTime()+5*3600e3);}
   return o;
 }
-function mkOrder({name,phone,zone,address,landmark,slot,day,lines,reward}){
+function mkOrder({name,phone,zone,address,landmark,slot,day,lines,reward,voice,geo}){
   const z = S.zones.find(z=>z.id===zone);
   const q = quote(lines, zone, reward);
-  return {num:num++,name,phone,zone:z?z.name:"",address,landmark,slot,day,lines:q.lines,pieces:q.pieces,subtotal:q.subtotal,fee:q.fee,discount:q.discount,total:q.total,status:"recue",events:[{s:"recue",t:now()}],paid:null,courier:"",created:now()};
+  return {num:num++,name,phone,zone:z?z.name:"",address,landmark,slot,day,lines:q.lines,pieces:q.pieces,subtotal:q.subtotal,fee:q.fee,discount:q.discount,total:q.total,status:"recue",events:[{s:"recue",t:now()}],paid:null,courier:"",created:now(),voice:voice||null,geo:geo||null};
 }
 function quote(cart, zoneId, reward){
   const lines=[];
@@ -158,9 +168,10 @@ S.orders.push(
   sample("Mariam Kaboré","65 90 11 72","z1",{"g6|lr":1,"g0|repassage":5},"livree","orange_money",30),
   sample("Boris Zongo","71 08 64 33","z3",{"g7|lavage":4,"g2|lr":6},"recue",null,1)
 );
+S.orders[0].geo={lat:12.3352,lng:-1.5221,acc:12}; S.orders[3].geo={lat:12.3489,lng:-1.5390,acc:20};
 
 // ---------- état de l'interface ----------
-let mode="client", view="home", svc="lr", cart={}, form={name:"",phone:"",zone:"",address:"",landmark:"",day:"Aujourd'hui",slot:S.slots[0],notes:""}, err="", current=null, aview="orders", afilter="actives", aOrder=null, stamps=2;
+let mode="client", view="home", svc="lr", cart={}, form={name:"",phone:"",zone:"",address:"",landmark:"",day:"Aujourd'hui",slot:S.slots[0],notes:""}, err="", current=null, aview="orders", afilter="actives", aOrder=null, stamps=2, voice=null, rec=null, geo=null, geoMsg="";
 const root=document.getElementById("root");
 const toast=m=>{const t=document.getElementById("toast");t.textContent=m;t.classList.add("on");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("on"),2600);};
 const days=["Aujourd'hui","Demain",...[2,3,4,5,6].map(i=>new Date(Date.now()+i*864e5).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"}))];
@@ -168,6 +179,21 @@ const days=["Aujourd'hui","Demain",...[2,3,4,5,6].map(i=>new Date(Date.now()+i*8
 function header(right){return `<header class="top"><span class="brand"><img src="${LOGO}" alt="">3E Pressing</span>${right||""}</header>`;}
 function loyalty(n){return `<div class="card"><h2>Ma carte de fidélité</h2><div class="stamps">${Array.from({length:S.threshold},(_,i)=>`<span class="${i<Math.min(n,S.threshold)?"f":""}">${i<n?"✓":i+1}</span>`).join("")}</div><p class="sub" style="margin-top:10px">${n>=S.threshold?`Bravo ! Votre prochaine commande de repassage est offerte (jusqu'à ${S.maxFree} pièces).`:`Encore ${S.threshold-n} commande(s) livrée(s) et votre repassage suivant est offert.`}</p></div>`;}
 
+const MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg>', PIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+const mmss=t=>Math.floor(t/60)+":"+String(t%60).padStart(2,"0");
+const mapUrl=g=>`https://www.openstreetmap.org/export/embed.html?bbox=${g.lng-.004},${g.lat-.003},${g.lng+.004},${g.lat+.003}&layer=mapnik&marker=${g.lat},${g.lng}`;
+const gmaps=g=>`https://www.google.com/maps?q=${g.lat},${g.lng}`;
+const route=g=>`https://www.google.com/maps/dir/?api=1&destination=${g.lat},${g.lng}`;
+function voiceUI(){
+  if(rec) return `<button class="mic rec" data-act="stop">${MIC}<span>Appuyez pour arrêter <span id="rec-t">${mmss(rec.secs)}</span></span></button>`;
+  if(voice) return `<p class="green" style="margin:8px 0 0;font-weight:600">Message vocal enregistré (${mmss(voice.secs)})</p><audio controls src="${voice.url}"></audio><div class="grid2" style="margin-top:6px"><button class="btn ghost" data-act="rec">Recommencer</button><button class="btn ghost" data-act="delvoice">Supprimer</button></div>`;
+  return `<button class="mic" data-act="rec">${MIC}<span>Appuyez et parlez<br><span style="font-weight:400;font-size:13px;opacity:.85">Dites ce que vous voulez laver et où vous êtes</span></span></button>`;
+}
+function geoUI(){
+  return `<button class="mic" style="background:#fff;color:var(--navy);border:2px solid var(--navy)" data-act="geo">${PIN}<span>${geo?"Mettre à jour ma position":"Je suis ici : utiliser ma position"}<br><span style="font-weight:400;font-size:13px;opacity:.8">Le livreur arrive directement chez vous</span></span></button>
+  ${geoMsg?`<p class="err" style="margin-top:8px">${esc(geoMsg)}</p>`:""}
+  ${geo?`<div class="geo-ok">Position enregistrée (précision environ ${geo.acc} m). <a href="${gmaps(geo)}" target="_blank" rel="noreferrer">Vérifier sur la carte</a><iframe class="map" src="${mapUrl(geo)}" loading="lazy" title="Ma position"></iframe></div>`:""}`;
+}
 function clientHome(){
   const reward = S.me && stamps>=S.threshold;
   const q=quote(cart, form.zone, reward);
@@ -175,17 +201,19 @@ function clientHome(){
   return header(S.me?`<button class="link" data-go="mine">Mes commandes</button>`:"")+`<div class="wrap">
   <section class="hero"><small>${S.me?`Bon retour, ${esc(S.me.name.split(" ")[0])} !`:"Pressing à domicile à Ouagadougou"}</small><h1>Vous portez,<br>nous prenons soin.</h1><p>On vient chercher votre linge, on le lave et on le repasse, puis on vous le ramène. Pas besoin de compte.</p>${S.me?`<span class="pill">Fidélité : ${Math.min(stamps,S.threshold)} / ${S.threshold}</span>`:""}</section>
   <div class="steps3"><div><b>1</b>Vous commandez</div><div><b>2</b>On ramasse et on traite</div><div><b>3</b>On vous livre</div></div>
+  <section class="card voice"><h2>Vous préférez parler ?</h2><p class="sub">Laissez un message vocal avec votre numéro : nous remplissons la commande pour vous.</p><div id="voice-box" style="margin-top:10px">${voiceUI()}</div></section>
   <section class="card"><h2>1. Vos vêtements</h2><p class="sub">Choisissez le service, puis le nombre de pièces. Le compte exact est fait au ramassage.</p>
    <div class="tabs">${SERVICES.map(s=>`<button class="tab ${svc===s.c?"on":""}" data-svc="${s.c}">${s.n}${count(s.c)?`<i>${count(s.c)}</i>`:""}</button>`).join("")}</div>
    <div style="margin-top:8px">${S.garments.filter(g=>g.price[svc]>0).map(g=>{const n=cart[g.id+"|"+svc]||0;return `<div class="item"><div><p>${esc(g.name)}</p><p class="p">${fmt(g.price[svc])}</p></div><div class="ctr"><button data-dec="${g.id}" aria-label="Retirer">−</button><span>${n}</span><button class="add" data-inc="${g.id}" aria-label="Ajouter">+</button></div></div>`}).join("")}</div>
   </section>
   <section class="card"><h2>2. Vos coordonnées</h2>
+   <div id="geo-box" style="margin-top:10px">${geoUI()}</div>
    <label for="f-name">Nom</label><input id="f-name" data-f="name" value="${esc(form.name)}" placeholder="Ex. Awa Ouédraogo">
    <label for="f-phone">Téléphone (WhatsApp de préférence)</label><input id="f-phone" data-f="phone" inputmode="tel" value="${esc(form.phone)}" placeholder="70 12 34 56">
    <label for="f-zone">Zone</label><select id="f-zone" data-f="zone"><option value="">Choisir…</option>${S.zones.map(z=>`<option value="${z.id}" ${form.zone===z.id?"selected":""}>${esc(z.name)} — livraison ${fmt(z.fee)}</option>`).join("")}</select>
    <label for="f-addr">Adresse / quartier</label><input id="f-addr" data-f="address" value="${esc(form.address)}" placeholder="Ex. Patte d'Oie, secteur 15">
    <label for="f-lm">Repère (facultatif)</label><input id="f-lm" data-f="landmark" value="${esc(form.landmark)}" placeholder="Ex. à côté de la pharmacie, portail bleu">
-   <button class="btn ghost w" style="margin-top:12px" data-act="geo">Partager ma position (plus facile pour le livreur)</button>
+   
   </section>
   <section class="card"><h2>3. Ramassage</h2>
    <div class="chips" style="margin-top:8px">${days.map(d=>`<button class="chip ${form.day===d?"on":""}" data-day="${esc(d)}">${esc(d)}</button>`).join("")}</div>
@@ -193,14 +221,14 @@ function clientHome(){
    <label for="f-notes">Remarques (facultatif)</label><textarea id="f-notes" data-f="notes" rows="2" placeholder="Ex. tache sur la chemise blanche">${esc(form.notes)}</textarea>
   </section></div>
   <div class="bar">${reward&&q.discount?`<p class="tiny green" style="font-weight:600">Fidélité : − ${fmt(q.discount)} (repassage offert)</p>`:""}${err?`<p class="err">${esc(err)}</p>`:""}
-   <div class="row"><div><p class="tiny">${q.pieces} pièce(s)${form.zone?` · livraison ${fmt(q.fee)}`:""}</p><div class="tot">${fmt(q.total)}</div></div><button class="btn red" style="flex:1;max-width:200px" data-act="order" ${q.pieces?"":"disabled"}>Commander</button></div>
+   <div class="row"><div><p class="tiny">${voice&&!q.pieces?"Message vocal":q.pieces+" pièce(s)"}${form.zone?` · livraison ${fmt(q.fee)}`:""}</p><div class="tot">${fmt(q.total)}</div></div><button class="btn red" style="flex:1;max-width:200px" data-act="order" ${q.pieces||voice?"":"disabled"}>Commander</button></div>
    <p class="tiny">Prix estimé. Paiement à la livraison (espèces, Orange Money ou Moov Money).</p></div>`;
 }
 
 function tracking(o, fresh){
   const idx=STEPS.findIndex(s=>s[0]===o.status);
   return header(`<button class="link" data-go="mine">Mes commandes</button>`)+`<div class="wrap">
-  ${fresh?`<div class="ok"><b>Commande envoyée, merci ${esc(o.name.split(" ")[0])} !</b><br>Nous passons chercher votre linge ${esc(o.day.toLowerCase())} (${esc(o.slot)}). Le lien de cette page vous est aussi envoyé sur WhatsApp.</div>`:""}
+  ${fresh?`<div class="ok"><b>Commande envoyée, merci ${esc(o.name.split(" ")[0])} !</b><br>Nous passons chercher votre linge ${esc(o.day.toLowerCase())} (${esc(o.slot)}). Le lien de cette page vous est aussi envoyé sur WhatsApp.${o.voice?" Nous écoutons votre message vocal et nous vous appelons si besoin.":""}</div>`:""}
   <section class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Commande n°${o.num}</h2><span class="tiny">${hm(o.created)}</span></div>
    <ul class="tl">${STEPS.map((s,i)=>{const ev=o.events.find(e=>e.s===s[0]);return `<li class="${i===idx?"c":i<idx?"d":""}"><b>${i<=idx?"✓":i+1}</b><span style="${i<=idx?"font-weight:600":"color:#94a3b8"}">${s[1]}</span>${ev?`<span class="t">${hm(ev.t)}</span>`:""}</li>`}).join("")}</ul>
    <p class="tiny" style="margin-top:10px">Astuce démo : passez côté admin et faites avancer cette commande, puis revenez ici.</p></section>
@@ -227,7 +255,7 @@ function anav(){return `<nav class="anav">${[["orders","Commandes"],["caisse","C
 function adminOrders(){
   const list=S.orders.filter(o=>FIL[afilter][1].includes(o.status)).sort((a,b)=>b.created-a.created);
   return `<div class="wrap"><h2 style="color:var(--navy);margin:0 0 10px">Commandes</h2><div class="chips" style="margin-bottom:12px">${Object.entries(FIL).map(([k,v])=>`<button class="chip ${afilter===k?"on":""}" data-fil="${k}">${v[0]}</button>`).join("")}</div>
-  ${list.length?list.map(o=>`<button class="ord" data-aord="${o.num}"><b style="color:var(--navy)">n°${o.num}</b><span class="badge b-${o.status}">${LABEL[o.status]}</span><span style="font-weight:500">${esc(o.name)}</span><span class="tiny">+226 ${esc(o.phone)} · ${esc(o.zone)}</span><span class="num" style="margin-left:auto"><b>${fmt(o.final||o.total)}</b><br><span class="tiny">${o.pieces} pièce(s) · ${o.paid?"payé":"non payé"}</span></span></button>`).join(""):`<div class="card sub">Aucune commande ici.</div>`}</div>`;
+  ${list.length?list.map(o=>`<button class="ord" data-aord="${o.num}"><b style="color:var(--navy)">n°${o.num}</b><span class="badge b-${o.status}">${LABEL[o.status]}</span>${o.voice?`<span class="badge" style="background:#fee2e2;color:#b91c1c">Message vocal</span>`:""}${o.geo?`<span class="badge" style="background:#e0f2fe;color:#075985">GPS</span>`:""}<span style="font-weight:500">${esc(o.name)}</span><span class="tiny">+226 ${esc(o.phone)} · ${esc(o.zone)}</span><span class="num" style="margin-left:auto"><b>${fmt(o.final||o.total)}</b><br><span class="tiny">${o.pieces} pièce(s) · ${o.paid?"payé":"non payé"}</span></span></button>`).join(""):`<div class="card sub">Aucune commande ici.</div>`}</div>`;
 }
 function adminOrder(o){
   const idx=STEPS.findIndex(s=>s[0]===o.status), next=STEPS[idx+1];
@@ -236,7 +264,9 @@ function adminOrder(o){
   <section class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px"><h2>Commande n°${o.num}</h2><span class="badge b-${o.status}">${LABEL[o.status]}</span></div>
    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${next?`<button class="btn red" data-next="${o.num}">Passer à « ${next[1]} »</button>`:""}<button class="btn ghost" data-wa="${o.num}">Prévenir le client sur WhatsApp</button></div>
    <div class="wa" id="wa-box" hidden><b>Message prêt à envoyer :</b><br>${esc(msg)}<br><span class="tiny">Dans la vraie appli, ce bouton ouvre WhatsApp avec ce message déjà écrit.</span></div></section>
-  <section class="card"><h2>Client</h2><p style="margin:4px 0"><b>${esc(o.name)}</b> · +226 ${esc(o.phone)}</p><p class="sub">${esc(o.address)}${o.landmark?" — "+esc(o.landmark):""}<br>Ramassage : ${esc(o.day)} · ${esc(o.slot)}</p></section>
+  <section class="card"><h2>Client</h2><p style="margin:4px 0"><b>${esc(o.name)}</b> · +226 ${esc(o.phone)}</p><p class="sub">${esc(o.address)}${o.landmark?" — "+esc(o.landmark):""}<br>Ramassage : ${esc(o.day)} · ${esc(o.slot)}</p>
+   ${o.voice?`<div class="wa" style="background:#fff7ed;border-color:#fed7aa"><b>Message vocal du client (${mmss(o.voice.secs)})</b><audio controls src="${o.voice.url}"></audio><span class="tiny">Écoutez puis complétez la commande (pièces, montant final).</span></div>`:""}
+   ${o.geo?`<iframe class="map" src="${mapUrl(o.geo)}" loading="lazy" title="Position du client"></iframe><div class="links"><a class="btn navy" href="${route(o.geo)}" target="_blank" rel="noreferrer">Itinéraire</a><a class="btn ghost" href="${gmaps(o.geo)}" target="_blank" rel="noreferrer">Google Maps</a></div>`:`<p class="tiny">Pas de position GPS : appeler le client.</p>`}</section>
   <section class="card"><h2>Articles</h2>${o.lines.map(l=>`<div class="ln"><span>${l.qty} × ${esc(l.g)} <span class="tiny">(${esc(l.s)})</span></span><span>${fmt(l.qty*l.unit)}</span></div>`).join("")}
    <div class="ln"><span>Livraison (${esc(o.zone)})</span><span>${fmt(o.fee)}</span></div>${o.discount?`<div class="ln green"><span>Fidélité</span><span>− ${fmt(o.discount)}</span></div>`:""}<div class="ln" style="font-weight:700"><span>Total estimé</span><span>${fmt(o.total)}</span></div>
    <div class="grid2"><div><label for="a-final">Montant final après comptage</label><input id="a-final" type="number" value="${o.final||""}" placeholder="${o.total}"></div><div><label for="a-cour">Livreur</label><select id="a-cour"><option value="">Non attribué</option><option value="3e" ${o.courier==="3e"?"selected":""}>Livreur 3E</option><option value="uspress" ${o.courier==="uspress"?"selected":""}>USpress</option></select></div></div>
@@ -263,6 +293,20 @@ function adminReglages(){
   return `<div class="wrap"><h2 style="color:var(--navy);margin:0 0 10px">Réglages de fidélité</h2><section class="card"><label for="r-t">Commandes livrées avant la gratuité</label><input id="r-t" type="number" min="1" value="${S.threshold}"><label for="r-m">Pièces de repassage offertes (maximum)</label><input id="r-m" type="number" min="0" value="${S.maxFree}"><button class="btn navy w" style="margin-top:12px" data-act="savereg">Enregistrer</button></section></div>`;
 }
 
+async function startRec(){
+  if(!navigator.mediaDevices||!window.MediaRecorder){toast("L'enregistrement vocal n'est pas possible ici. Ouvrez la démo dans Chrome ou Safari.");return;}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const mr=new MediaRecorder(stream); const chunks=[];
+    mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+    mr.onstop=()=>{stream.getTracks().forEach(t=>t.stop());const secs=rec?rec.secs:0;clearInterval(rec&&rec.timer);rec=null;
+      if(voice)URL.revokeObjectURL(voice.url);
+      voice={url:URL.createObjectURL(new Blob(chunks,{type:mr.mimeType||"audio/webm"})),secs:Math.max(1,secs)};render();};
+    rec={mr,secs:0,timer:setInterval(()=>{rec.secs++;const t=document.getElementById("rec-t");if(t)t.textContent=mmss(rec.secs);if(rec.secs>=120)stopRec();},1000)};
+    mr.start(); render();
+  }catch(e){toast("Micro refusé. Autorisez le micro pour laisser un message vocal.");}
+}
+function stopRec(){if(rec&&rec.mr.state!=="inactive")rec.mr.stop();}
 function render(){
   document.getElementById("sw-client").classList.toggle("on",mode==="client");
   document.getElementById("sw-admin").classList.toggle("on",mode==="admin");
@@ -286,17 +330,27 @@ root.addEventListener("click",e=>{
   else if(d.slot){form.slot=d.slot;render();}
   else if(d.go){view=d.go;render();scrollTo(0,0);}
   else if(d.track){current={o:S.orders.find(o=>o.num===+d.track),fresh:false};view="track";render();scrollTo(0,0);}
-  else if(d.act==="geo"){b.textContent="Position enregistrée ✓";}
+  else if(d.act==="geo"){
+    geoMsg="";
+    if(!navigator.geolocation){geoMsg="Ce téléphone ne permet pas la localisation. Indiquez un repère.";render();return;}
+    b.querySelector("span").firstChild.textContent="Recherche de votre position… ";
+    navigator.geolocation.getCurrentPosition(p=>{geo={lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6),acc:Math.round(p.coords.accuracy)};if(!form.address)form.address="Position GPS";render();toast("Position enregistrée.");},
+      e=>{geoMsg=e.code===1?"Vous avez refusé la localisation. Autorisez-la dans les réglages du navigateur, ou indiquez un repère.":"Position introuvable. Sortez un instant ou indiquez un repère.";render();},
+      {enableHighAccuracy:true,timeout:20000,maximumAge:0});
+  }
+  else if(d.act==="rec"){startRec();}
+  else if(d.act==="stop"){stopRec();}
+  else if(d.act==="delvoice"){if(voice)URL.revokeObjectURL(voice.url);voice=null;render();}
   else if(d.act==="wa"){toast("Ouvre WhatsApp vers le +226 79 04 68 56.");}
   else if(d.act==="order"){
     const digits=form.phone.replace(/\D/g,"").replace(/^(00)?226/,"");
-    err= form.name.trim().length<2?"Indiquez votre nom.":digits.length!==8?"Numéro invalide (8 chiffres, ex. 70 12 34 56).":!form.zone?"Choisissez votre zone.":form.address.trim().length<3?"Indiquez votre adresse ou votre quartier.":"";
+    err= digits.length!==8?"Numéro invalide (8 chiffres, ex. 70 12 34 56).":voice?"":form.name.trim().length<2?"Indiquez votre nom, ou laissez un message vocal.":!form.zone?"Choisissez votre zone.":form.address.trim().length<3&&!geo?"Indiquez votre adresse, ou utilisez votre position.":"";
     if(err){render();return;}
     const phone=digits.replace(/(\d{2})(?=\d)/g,"$1 ");
     const reward=S.me&&stamps>=S.threshold;
-    const o=mkOrder({name:form.name.trim(),phone,zone:form.zone,address:form.address,landmark:form.landmark,slot:form.slot,day:form.day,lines:cart,reward});
+    const o=mkOrder({name:form.name.trim()||"Client (message vocal)",phone,zone:form.zone,address:form.address.trim()||(geo?"Position GPS":"À préciser (message vocal)"),landmark:form.landmark,slot:form.slot,day:form.day,lines:cart,reward,voice,geo});
     if(o.discount) stamps-=S.threshold;
-    S.orders.push(o); S.me={name:o.name,phone}; cart={}; current={o,fresh:true}; view="track"; render(); scrollTo(0,0);
+    S.orders.push(o); S.me={name:o.name,phone}; cart={}; voice=null; geo=null; current={o,fresh:true}; view="track"; render(); scrollTo(0,0);
   }
   else if(d.aview){aview=d.aview;render();scrollTo(0,0);}
   else if(d.fil){afilter=d.fil;render();}
