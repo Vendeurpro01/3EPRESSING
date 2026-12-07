@@ -34,7 +34,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="apk-v1.0-${GITHUB_RUN_NUMBER}"
+          TAG="apk-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" 3E-Pressing.apk --repo "$GITHUB_REPOSITORY" \
             --title "3E Pressing — APK Android (${GITHUB_RUN_NUMBER})" \
             --notes "APK de démonstration à installer sur Android."
